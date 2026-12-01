@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 # Modifications (c) 2026 lyra XE1POC: the DM-32UV-only site of the Open25-DM32 P25/NXDN derivative.
-"""site/build.py, cut down to the DM-32UV: a landing page, the web flasher and the codeplug editor, for a static host
+# Modifications (c) 2026: the Radioddity DB25-D PRO beside the DM-32UV (same HR_C7000 SoC, the fork's --board db25d).
+"""site/build.py, cut down to the DM-32UV and the DB25-D PRO: a landing page, the web flasher and the codeplug editor, for a static host
 under a subpath (GitHub Pages). Runs the RadioFoundry generator unchanged (rfoundrysite.build.Site) and only overrides
 which radios and pages it makes.
 
@@ -21,13 +22,18 @@ from rfoundrysite import build as B, i18n, toolzip  # noqa: E402
 
 B.SITE_URL = "https://donttellmeimcute.github.io/dm32-web-cps-flasher/"
 B.COMMUNITY_URL = "https://github.com/donttellmeimcute/DM32-nxdn-p25/issues"
-RADIO = "dm32"
+RADIO = "dm32"	# the home page's radio and the first in radios.json (the sync workflow reads releases[0])
+# The radios this site flashes and edits, in this order. The DB25-D PRO runs the same derivative (DM32-nxdn-p25,
+# tools/build_current.py --board db25d)
+RADIOS = (RADIO, "db25d")
 
 
 class DM32Site(B.Site):
 	def load(self):
 		super().load()
-		self.boards = [b for b in self.boards if b["id"] == RADIO]
+		self.boards = sorted((b for b in self.boards if b["id"] in RADIOS), key=lambda b: RADIOS.index(b["id"]))
+		if [b["id"] for b in self.boards] != list(RADIOS):
+			raise B.repo.SourceError("the tree has no board for one of %s" % ", ".join(RADIOS))
 		self.boards[0]["flash"]["stock_download"] = "https://baofeng.s3.amazonaws.com/Baofeng_DM-32UV_Firmware_v1.01.048.zip"
 		self.planned = []
 		self.served_release = next((r for r in reversed(self.release_list()) if r["board"] == RADIO), None)

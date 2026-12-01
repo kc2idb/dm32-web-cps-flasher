@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 lyra XE1POC
-"""Point the site at a new DM-32UV firmware image. Takes the image's rfoundry-release/1 manifest (made by
-tools/release.py in the firmware tree, the image next to it), copies both into firmware/dm32/ (removing the old ones)
-and rewrites data/releases.json, the list the flasher installs from, and firmware/dm32/SHA256SUMS.
+# Modifications (c) 2026: the DB25-D PRO's images beside the DM-32UV's
+"""Point the site at a new DM-32UV or DB25-D PRO firmware image. Takes the image's rfoundry-release/1 manifest (made by
+tools/release.py in the firmware tree, the image next to it), copies both into firmware/<board>/ (removing that board's old ones)
+and rewrites that board's entries in data/releases.json, the list the flasher installs from, and
+firmware/<board>/SHA256SUMS. The other radio's entries stay; the DM-32UV's full image stays first (the sync workflow
+reads releases[0]). Only a DM-32UV release restamps the pages (the home page offers its image).
 
-    python tools/set_firmware.py path/to/rfoundry-dm32-<version>.json [variant.json ...]
+    python tools/set_firmware.py path/to/rfoundry-<board>-<version>.json [variant.json ...]   (one board per call)
 
 Refuses a manifest for another radio, one that says it includes the codec, an image that doesn't match it, and an
 image that would reach the codec's flash window: this repository must never carry the AMBE codec.
@@ -19,7 +22,12 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIR = os.path.join(ROOT, "firmware", "dm32")
+# The radios this site hosts, in releases.json order, and the name the flasher shows for each one's images
+NAMES = {"dm32": "NXDN-P25-DM32 ", "db25d": "NXDN-P25-DB25D "}
+
+
+def board_dir(board):
+	return os.path.join(ROOT, "firmware", board)
 PAGES = ("index.html", "404.html", "flash/index.html", "codeplug/index.html",
 	 "en/index.html", "en/404.html", "en/flash/index.html", "en/codeplug/index.html")
 
@@ -27,8 +35,9 @@ PAGES = ("index.html", "404.html", "flash/index.html", "codeplug/index.html",
 def read_release(man_path):
 	with open(man_path, encoding="utf-8") as f:
 		m = json.load(f)
-	if m.get("format") != "rfoundry-release/1" or m.get("board") != "dm32":
-		sys.exit("not a DM-32 rfoundry-release/1 manifest")
+	if m.get("format") != "rfoundry-release/1" or m.get("board") not in NAMES:
+		sys.exit("not a DM-32UV or DB25-D PRO rfoundry-release/1 manifest")
+	board = m["board"]
 	name = m["image"]["file"]
 	with open(os.path.join(os.path.dirname(os.path.abspath(man_path)), name), "rb") as f:
 		image = f.read()
@@ -40,9 +49,9 @@ def read_release(man_path):
 		sys.exit("refused: %s would carry or reach the codec" % name)
 	base = name[:-len(".bin")]
 	# The same entry shape as site/rfoundrysite/build.py release_list().
-	entry = {"board": "dm32", "variant": m.get("variant", "full"), "version": m["version"], "name": "NXDN-P25-DM32 " + m["version"], "git": m.get("git"),
+	entry = {"board": board, "variant": m.get("variant", "full"), "version": m["version"], "name": NAMES[board] + m["version"], "git": m.get("git"),
 		 "git_time": m.get("git_time"), "features": m.get("features", ""), "off": m.get("off"),
-		 "image": "firmware/dm32/" + name, "manifest": "firmware/dm32/%s.json" % base,
+		 "image": "firmware/%s/%s" % (board, name), "manifest": "firmware/%s/%s.json" % (board, base),
 		 "size": len(image), "sha256": sha}
 	return entry, m, image
 
@@ -57,8 +66,13 @@ def main(man_paths):
 		sys.exit("expected one full image and at most one image per variant")
 	if any(m.get("git_full") != releases[0][1].get("git_full") or e["version"] != full["version"] for e, m, _ in releases):
 		sys.exit("all variants must come from the same firmware release")
+	board = full["board"]
+	if any(e["board"] != board for e, _, _ in releases):
+		sys.exit("one radio's images per call")
+	DIR = board_dir(board)
+	os.makedirs(DIR, exist_ok=True)
 	for old in os.listdir(DIR):
-		if old.startswith("rfoundry-dm32-"):
+		if old.startswith("rfoundry-%s-" % board):
 			os.remove(os.path.join(DIR, old))
 	sums = []
 	for entry, m, image in releases:
@@ -73,9 +87,15 @@ def main(man_paths):
 			    (entry["sha256"], name, hashlib.sha256(text.encode()).hexdigest(), manifest_name))
 	with open(os.path.join(DIR, "SHA256SUMS"), "w", encoding="ascii", newline="\n") as f:
 		f.writelines(sums)
-	with open(os.path.join(ROOT, "data", "releases.json"), "w", encoding="utf-8", newline="\n") as f:
-		f.write(json.dumps({"releases": [e for e, _, _ in releases]}, indent=1, ensure_ascii=False) + "\n")
-	pages = stamp_pages(full)
+	path = os.path.join(ROOT, "data", "releases.json")
+	with open(path, encoding="utf-8") as f:
+		others = [e for e in json.load(f)["releases"] if e.get("board", "dm32") != board]
+	listed = others + [e for e, _, _ in releases]
+	# by radio, the DM-32UV first; inside one radio the full image first, then the order given
+	listed.sort(key=lambda e: list(NAMES).index(e.get("board", "dm32")))
+	with open(path, "w", encoding="utf-8", newline="\n") as f:
+		f.write(json.dumps({"releases": listed}, indent=1, ensure_ascii=False) + "\n")
+	pages = stamp_pages(full) if board == "dm32" else 0
 	print("%s, %d firmware variants, data/releases.json and %d pages updated" %
 	      (full["version"], len(releases), pages))
 

@@ -482,7 +482,9 @@ function radioTab() {
 			section(t("editor.general.section_boot"),
 				field("bootLine1", t("editor.general.boot1"), LIMITS.bootText, null, text(LIMITS.bootText)),
 				field("bootLine2", t("editor.general.boot2"), LIMITS.bootText, null, text(LIMITS.bootText)),
-				bootImageField(g),
+				// the color splash is a firmware option (SPLASH_COLOR in the probe): the DB25-D PRO's image has none,
+				// and a radio without it never reads the image, so the field would only mislead there
+				S.conn && !features().split(",").includes("SPLASH_COLOR") ? null : bootImageField(g),
 				h("div", { class: "form-note" },
 					h("p", { class: "small muted" }, t("editor.general.boot_preview")),
 					preview,

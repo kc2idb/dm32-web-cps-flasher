@@ -26,7 +26,8 @@ for e in f["features"]:
         e["title"], e["group"], e["help"], e["needs"]["all"] = INFO[e["name"]]
 save("data/features.json", f)
 
-rel = set(load("data/releases.json")["releases"][-1]["features"].split(","))
+# the DM-32UV image: with the DB25-D PRO on the site too, the last entry can be the other radio's (no board: dm32)
+rel = set([x for x in load("data/releases.json")["releases"] if x.get("board", "dm32") == "dm32"][-1]["features"].split(","))
 ON = ["P25", "NXDN", "P25_TRUNK"]	# what every published image has on (releases.json)
 # switches only some images had: the variants list them when the hosted image has them
 OPTIONAL = {"DV_AES", "P25_TRUNK_TX", "P25_NATIVE", "P25_PHASE2", "AIR_AES"}
@@ -41,6 +42,13 @@ dm["support"] = ("FM, DMR, P25 and NXDN voice both ways, CTCSS/DCS, APRS both wa
                     if "P25_TRUNK_TX" in rel else "This image has receive-only P25 trunking. ")
                  + ("AES-256 on DMR (Settings > Privacy), P25 and NXDN; untested with other makers' radios. " if "AIR_AES" in rel else "")
                  + "Open: FM deviation at 12.5 kHz and an outdoor GPS fix.")
+db = next((x for x in r["radios"] if x["id"] == "db25d"), None)
+if db is not None:
+    # The upstream text describes RadioFoundry's own DB25-D image; this site hosts the DM32-nxdn-p25 build for it
+    db["support"] = ("The DM32-nxdn-p25 multimode build (P25, NXDN, YSF, M17, D-STAR, AES-256) on the same HR_C7000 "
+                     "modem as the DM-32UV. Upstream checked FM and DMR both ways on the radio and P25 and NXDN receive "
+                     "on the SDR bench; P25/NXDN/YSF/M17/D-STAR transmit is untested on air on this radio. Voice needs "
+                     "the codec from a DB25-D stock file (2023-07 or later).")
 save("data/radios.json", r)
 missing = [n for n in ON if n not in rel]
 assert not missing, missing

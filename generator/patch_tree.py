@@ -170,4 +170,13 @@ async function requestBuild(redraw) {
 }
 
 """)
+# The firmware's own switches (RSSI_GRAPH, SIG_TONES, MONITOR_SCAN, ...) are added to the list with "FEATURES +=" in
+# config/features.mk; the generator read only the "FEATURES :=" line, so make print-config named them as unknown
+edit("rfoundrysite/repo.py", [(
+	'\treturn m.group(1).replace("\\\\\\n", " ").split()\n',
+	'\tnames = m.group(1).replace("\\\\\\n", " ").split()\n'
+	'\tfor extra in re.findall(r"^FEATURES\\s*\\+=\\s*((?:.*\\\\\\n)*.*)$", text, re.M):\n'
+	'\t\tnames += [n for n in extra.replace("\\\\\\n", " ").split() if n not in names]\n'
+	'\treturn names\n')])
+
 print("patched", SITE)

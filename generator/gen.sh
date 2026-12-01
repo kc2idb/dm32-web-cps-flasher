@@ -17,6 +17,11 @@ FW_REPO=https://github.com/donttellmeimcute/DM32-nxdn-p25
 # carries exactly that image and step 1 is skipped. Needed for the current base (SRC = its build/current tree), whose
 # image only CI packages
 DIST=${DIST:-}
+# DB25D_DIST: the DB25-D PRO's release (DM32-nxdn-p25 tools/build_current.py --board db25d, then the tree's
+# tools/release.py --board db25d: rfoundry-db25d-*.bin/.json, SHA256SUMS). Without it the site keeps the DB25-D image
+# it already hosts (OUT/firmware/db25d)
+DB25D_DIST=${DB25D_DIST:-$OUT/firmware/db25d}
+BOARDS="dm32 db25d"
 if [ -z "$DIST" ]; then
 read -r VERSION _ < "$BUILD/version"
 GIT_FULL=$(git -C "$SRC/../.." rev-parse HEAD)
@@ -25,17 +30,18 @@ GIT_TIME=$(git -C "$SRC/../.." show -s --format=%ct HEAD)
 CFG=$(python3 -c 'import json,sys; print(" ".join(a for a in json.load(open(sys.argv[1]))["command"] if a.startswith(("CONFIG_","CROSS="))))' "$BUILD/rfoundry_dm32.json")
 fi
 
-rm -rf "$W"; mkdir -p "$W/rf" "$W/dist"
+rm -rf "$W"; mkdir -p "$W/rf" "$W/dist/dm32" "$W/dist/db25d"
 tar -C "$SRC" --exclude=./build -cf - . | tar -C "$W/rf" -xf -
 cd "$W/rf"
 
 # 1. the release image and its rfoundry-release/1 manifest, by the upstream tool (it refuses an image with the codec)
 if [ -n "$DIST" ]; then
-	cp "$DIST"/rfoundry-dm32-*.bin "$DIST"/rfoundry-dm32-*.json "$DIST"/SHA256SUMS "$W/dist/"
+	cp "$DIST"/rfoundry-dm32-*.bin "$DIST"/rfoundry-dm32-*.json "$DIST"/SHA256SUMS "$W/dist/dm32/"
 else
 	MAKEFLAGS="$CFG" python3 tools/release.py --board dm32 --version "$VERSION" --git "$GIT_FULL" --git-time "$GIT_TIME" \
-		--bin "$BUILD/rfoundry_dm32.bin" --out "$W/dist"
+		--bin "$BUILD/rfoundry_dm32.bin" --out "$W/dist/dm32"
 fi
+cp "$DB25D_DIST"/rfoundry-db25d-*.bin "$DB25D_DIST"/rfoundry-db25d-*.json "$DB25D_DIST"/SHA256SUMS "$W/dist/db25d/"
 
 # 2. the site: the RadioFoundry generator, patched for the DM-32UV only (patch_tree.py, build_dm32.py)
 python3 "$GEN/patch_tree.py" "$W/rf"
@@ -44,10 +50,12 @@ python3 site/build_dm32.py --out "$W/site" --firmware "$W/dist" --repo-url "$FW_
 # 3. trim what only other radios or dropped pages use
 cd "$W/site"
 rm -f static/js/tools.js data/f4-stub.json data/screens.json
-gal=$(python3 -c 'import json; print(json.load(open("data/radios.json"))["radios"][0]["gallery"])')
-find static/img/screens -mindepth 1 -maxdepth 1 -type d ! -name "$gal" -exec rm -rf {} +
-find "static/img/screens/$gal" -type f ! -name boot.png ! -name stub_entry.png -delete
-cp "$W/dist/SHA256SUMS" firmware/dm32/
+# every hosted radio keeps its gallery's boot and stub-entry screens (the radio pictures), nothing else
+gals=$(python3 -c 'import json; print(" ".join(sorted({r["gallery"] for r in json.load(open("data/radios.json"))["radios"]})))')
+for d in static/img/screens/*/; do
+	case " $gals " in *" $(basename "$d") "*) find "$d" -type f ! -name boot.png ! -name stub_entry.png -delete ;; *) rm -rf "$d" ;; esac
+done
+for b in $BOARDS; do cp "$W/dist/$b/SHA256SUMS" "firmware/$b/"; done
 
 # 4. the repository's own files: README, licenses, the firmware helper
 if [ -d "$GEN/repo" ]; then cp -r "$GEN/repo/." "$W/site/"; fi	# in the published repo these live at the root
@@ -87,6 +95,6 @@ if [ -f "$OUT/static/js/pwa.js" ]; then
 fi
 
 # copied over the repository, never a rm -rf of it: .git, android/ and generator/ stay; git status shows the rest
-mkdir -p "$OUT"; rm -rf "$OUT/firmware/dm32"
+mkdir -p "$OUT"; for b in $BOARDS; do rm -rf "$OUT/firmware/$b"; done
 cp -r "$W/site/." "$OUT/"
 echo "site written to $OUT"
